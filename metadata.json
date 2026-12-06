@@ -1,0 +1,6 @@
+{
+  "name": "BD Bet",
+  "description": "BD Bet online gaming platform with bKash & Nagad Send Money deposit verification, admin approval panel, and Crash, Mines, and Dice mini-games.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
