@@ -1,5 +1,11 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { apiRequest, formatBDT, type UserProfile, type WalletMode } from '../types';
+import { formatBDT, type UserProfile, type WalletMode } from '../types';
+import {
+  cashoutRealCrashRound,
+  pollRealCrashRound,
+  sampleUnifiedCrashPoint,
+  startRealCrashRound,
+} from '../utils/backendClient';
 import { playClickSound, playLossSound, playWinSound } from '../utils/sound';
 
 interface CrashGameProps {
@@ -35,8 +41,6 @@ interface CloudItem {
   speed: number;
   alpha: number;
 }
-
-const HOUSE_RTP = 2.00; // -100% platform margin (200% RTP, uniform across Demo & Real)
 
 function createStars(): StarItem[] {
   const stars: StarItem[] = [];
@@ -80,7 +84,6 @@ function drawAirplane(
   ctx.rotate(angleRad);
 
   if (!crashed) {
-    // Animated jet exhaust flame
     const flicker = 12 + Math.sin(timeSec * 38) * 4;
     const exhaustGrad = ctx.createLinearGradient(-16, 0, -16 - flicker, 0);
     exhaustGrad.addColorStop(0, cashedOut ? 'rgba(16, 185, 129, 0.95)' : 'rgba(251, 191, 36, 0.95)');
@@ -97,9 +100,9 @@ function drawAirplane(
 
   // Main fuselage
   ctx.beginPath();
-  ctx.moveTo(22, 0); // Nose cone
+  ctx.moveTo(22, 0);
   ctx.quadraticCurveTo(10, -7, -14, -5);
-  ctx.lineTo(-18, -11); // Tail fin top
+  ctx.lineTo(-18, -11);
   ctx.lineTo(-22, -11);
   ctx.lineTo(-17, -2);
   ctx.lineTo(-18, 4);
@@ -184,7 +187,6 @@ export default function CrashGame({
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
 
-    // Sky atmosphere gradient
     const skyGrad = ctx.createLinearGradient(0, 0, 0, h);
     skyGrad.addColorStop(0, '#070d1a');
     skyGrad.addColorStop(0.55, '#0d1a30');
@@ -195,7 +197,6 @@ export default function CrashGame({
     const elapsed = elapsedRef.current;
     const isFlying = phaseRef.current === 'RUNNING';
 
-    // Twinkling night sky stars (drift slowly as plane climbs)
     for (const s of starsRef.current) {
       const sx = (((s.x - (isFlying ? elapsed * 0.012 : 0)) % 1) + 1) % 1;
       const sy = s.y * h;
@@ -205,7 +206,6 @@ export default function CrashGame({
       ctx.fill();
     }
 
-    // Parallax clouds moving across the sky
     for (const c of cloudsRef.current) {
       const cx = ((((c.x - elapsed * c.speed) % 1.25) + 1.25) % 1.25) * w - c.w * 0.5;
       const cy = c.y * h;
@@ -227,7 +227,6 @@ export default function CrashGame({
     const maxTime = Math.max(8, elapsed * 1.18);
     const maxMult = Math.max(2.0, currentMultRef.current * 1.22);
 
-    // Subtle sky altitude grid
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.06)';
     ctx.fillStyle = '#64748b';
     ctx.font = '600 11px ui-monospace, SFMono-Regular, Menlo, monospace';
@@ -253,7 +252,6 @@ export default function CrashGame({
       ctx.fillText(`${t.toFixed(0)}s`, x - 8, h - 10);
     }
 
-    // Runway horizon line
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
     ctx.lineWidth = 1.5;
     ctx.beginPath();
@@ -263,7 +261,6 @@ export default function CrashGame({
 
     const pts = pointsRef.current;
     if (pts.length === 0) {
-      // Idle airplane parked on runway ready for takeoff
       drawAirplane(ctx, padLeft + 26, padTop + plotH - 8, -0.1, false, false, 0);
       return;
     }
@@ -282,7 +279,6 @@ export default function CrashGame({
     const lastPt = screenPts[screenPts.length - 1];
     const prevPt = screenPts.length > 1 ? screenPts[screenPts.length - 2] : { x: padLeft, y: padTop + plotH };
 
-    // Shaded area under flight path
     ctx.beginPath();
     screenPts.forEach((sp, i) => {
       if (i === 0) ctx.moveTo(sp.x, sp.y);
@@ -297,7 +293,6 @@ export default function CrashGame({
     ctx.fillStyle = areaGrad;
     ctx.fill();
 
-    // Glowing flight contrail curve
     ctx.beginPath();
     screenPts.forEach((sp, i) => {
       if (i === 0) ctx.moveTo(sp.x, sp.y);
@@ -309,7 +304,6 @@ export default function CrashGame({
     ctx.lineJoin = 'round';
     ctx.stroke();
 
-    // Crash shockwave ring if crashed
     if (isCrashed) {
       ctx.beginPath();
       ctx.arc(lastPt.x, lastPt.y, 18, 0, Math.PI * 2);
@@ -324,7 +318,6 @@ export default function CrashGame({
       ctx.stroke();
     }
 
-    // Angle airplane along flight curve tangent
     const dx = Math.max(0.01, lastPt.x - prevPt.x);
     const dy = lastPt.y - prevPt.y;
     const rawAngle = Math.atan2(dy, dx);
@@ -383,20 +376,7 @@ export default function CrashGame({
 
     if (walletMode === 'real' && playerToken && roundIdRef.current) {
       try {
-        const res = await apiRequest<{
-          status: 'cashed_out' | 'crashed';
-          crashPoint: number;
-          cashOutMult?: number;
-          payout: number;
-          user: UserProfile;
-        }>(
-          '/api/games/crash/cashout',
-          {
-            method: 'POST',
-            body: JSON.stringify({ roundId: roundIdRef.current }),
-          },
-          playerToken
-        );
+        const res = await cashoutRealCrashRound(playerToken, roundIdRef.current);
         onUserUpdate(res.user);
         if (res.status === 'cashed_out') {
           finishRoundUI(true, res.cashOutMult || currentMultRef.current, res.crashPoint, res.payout);
@@ -427,7 +407,7 @@ export default function CrashGame({
       setError(
         walletMode === 'real'
           ? 'Insufficient real balance. Deposit via bKash or Nagad.'
-          : 'Demo balance finished. Deposit via bKash or Nagad to continue.'
+          : 'Demo balance finished. Create an account and deposit to play Real Wallet.'
       );
       return;
     }
@@ -442,20 +422,7 @@ export default function CrashGame({
 
     if (walletMode === 'real' && playerToken) {
       try {
-        const res = await apiRequest<{
-          roundId: string;
-          instantCrash: boolean;
-          crashPoint: number | null;
-          startTimeMs: number;
-          user: UserProfile;
-        }>(
-          '/api/games/crash/start',
-          {
-            method: 'POST',
-            body: JSON.stringify({ bet, autoCashOut: autoTarget }),
-          },
-          playerToken
-        );
+        const res = await startRealCrashRound(playerToken, bet, autoTarget);
 
         onUserUpdate(res.user);
         roundIdRef.current = res.roundId;
@@ -489,13 +456,7 @@ export default function CrashGame({
         pollRef.current = window.setInterval(async () => {
           if (phaseRef.current !== 'RUNNING' || !roundIdRef.current) return;
           try {
-            const st = await apiRequest<{
-              status: 'running' | 'cashed_out' | 'crashed';
-              crashPoint: number | null;
-              cashOutMult: number | null;
-              payout: number;
-              user: UserProfile;
-            }>(`/api/games/crash/status?roundId=${encodeURIComponent(roundIdRef.current)}`, {}, playerToken);
+            const st = await pollRealCrashRound(playerToken, roundIdRef.current);
 
             if (st.status === 'crashed' && st.crashPoint !== null) {
               onUserUpdate(st.user);
@@ -515,18 +476,8 @@ export default function CrashGame({
       return;
     }
 
-    // Demo Mode (-100% margin / 200% RTP, 25% early crash 1.00x-2.65x, 75% high flight >= 2.67x)
     onDemoBet(bet);
-    const u = Math.random();
-    let cp = 1.0;
-    if (u < 0.08) {
-      cp = 1.0;
-    } else if (u < 0.25) {
-      cp = Math.round((1.05 + ((u - 0.08) / 0.17) * 1.6) * 100) / 100;
-    } else {
-      const v = (u - 0.25) / 0.75;
-      cp = Math.min(1000, Math.floor((2.67 / (1 - v)) * 100) / 100);
-    }
+    const cp = sampleUnifiedCrashPoint();
     demoCrashPointRef.current = cp;
     demoAutoCashRef.current = autoTarget;
 
@@ -647,13 +598,13 @@ export default function CrashGame({
 
         <div className="min-h-[20px] text-xs font-medium text-red-400" role="alert">
           {error}{' '}
-          {error.includes('Deposit') && (
+          {(error.includes('Deposit') || error.includes('deposit')) && (
             <button
               type="button"
               onClick={onGoDeposit}
               className="underline text-emerald-400 hover:text-emerald-300 ml-1"
             >
-              Deposit Now
+              {playerToken ? 'Deposit Now' : 'Create Account'}
             </button>
           )}
         </div>

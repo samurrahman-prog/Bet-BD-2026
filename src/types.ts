@@ -1,4 +1,4 @@
-export type NavView = 'games' | 'deposit' | 'admin';
+export type NavView = 'games' | 'account' | 'deposit' | 'withdraw';
 export type WalletMode = 'real' | 'demo';
 
 export interface UserProfile {
@@ -25,18 +25,22 @@ export interface DepositItem {
   verifiedAt: string | null;
 }
 
-export interface PaymentMethodInfo {
-  id: 'bkash' | 'nagad';
-  name: string;
-  type: string;
-  number: string;
+export interface WithdrawItem {
+  id: string;
+  userId: string;
+  username: string;
+  method: 'bkash' | 'nagad';
+  accountNumber: string;
+  amount: number;
+  status: 'pending' | 'completed' | 'rejected';
+  createdAt: string;
 }
 
 export interface ChatMessage {
   id: string;
   room: string;
   senderName: string;
-  senderRole: 'player' | 'admin' | 'guest';
+  senderRole: 'player' | 'guest';
   senderId: string;
   text: string;
   createdAt: string;
@@ -47,24 +51,4 @@ export function formatBDT(amount: number): string {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   });
-}
-
-export async function apiRequest<T>(
-  url: string,
-  options: RequestInit = {},
-  token?: string | null
-): Promise<T> {
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-    ...((options.headers as Record<string, string>) || {}),
-  };
-  if (token) {
-    headers.Authorization = `Bearer ${token}`;
-  }
-  const res = await fetch(url, { ...options, headers });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    throw new Error(typeof data?.error === 'string' ? data.error : `Request failed (${res.status})`);
-  }
-  return data as T;
 }

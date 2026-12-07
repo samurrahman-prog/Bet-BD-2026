@@ -2,24 +2,25 @@ import React, { Suspense, lazy, useCallback, useState } from 'react';
 import { Volume2, VolumeX } from 'lucide-react';
 import CrashGame from './components/CrashGame';
 import {
-  apiRequest,
   formatBDT,
   type DepositItem,
   type NavView,
   type UserProfile,
   type WalletMode,
+  type WithdrawItem,
 } from './types';
+import { fetchPlayerSession } from './utils/backendClient';
 
-const AdminPanel = lazy(() => import('./components/AdminPanel'));
+const AccountPanel = lazy(() => import('./components/AccountPanel'));
 const ChatWidget = lazy(() => import('./components/ChatWidget'));
-const DepositPanel = lazy(() => import('./components/DepositPanel'));
 
 const INITIAL_DEMO_BALANCE = 5000;
 const DEMO_STORAGE_KEY = 'bdbet_demo_balance_5k';
 
 function viewFromPath(pathname: string): NavView {
   if (pathname === '/deposit') return 'deposit';
-  if (pathname === '/admin') return 'admin';
+  if (pathname === '/withdraw') return 'withdraw';
+  if (pathname === '/account') return 'account';
   return 'games';
 }
 
@@ -43,13 +44,11 @@ export default function App() {
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
 
-  // Player account & token held in memory (never localStorage)
+  // Player account & token held in memory
   const [playerToken, setPlayerToken] = useState<string | null>(null);
   const [user, setUser] = useState<UserProfile | null>(null);
   const [deposits, setDeposits] = useState<DepositItem[]>([]);
-
-  // Admin token held in memory
-  const [adminToken, setAdminToken] = useState<string | null>(null);
+  const [withdrawals, setWithdrawals] = useState<WithdrawItem[]>([]);
 
   // Demo wallet state (fixed 5,000 BDT, no reset/top-up button)
   const [walletMode, setWalletMode] = useState<WalletMode>('demo');
@@ -76,34 +75,45 @@ export default function App() {
 
   const activeBalance = walletMode === 'real' && user ? user.balance : demoBalance;
 
-  const handleAuthSuccess = (token: string, profile: UserProfile, userDeposits: DepositItem[]) => {
+  const handleAuthSuccess = (
+    token: string,
+    profile: UserProfile,
+    userDeposits: DepositItem[],
+    userWithdrawals: WithdrawItem[]
+  ) => {
     setPlayerToken(token);
     setUser(profile);
     setDeposits(userDeposits);
+    setWithdrawals(userWithdrawals);
     setWalletMode('real');
+    setNavView('deposit');
   };
 
   const handleSignOut = () => {
     setPlayerToken(null);
     setUser(null);
     setDeposits([]);
+    setWithdrawals([]);
     setWalletMode('demo');
+    setNavView('account');
   };
 
   const handleDepositSubmitted = (deposit: DepositItem) => {
     setDeposits((prev) => [deposit, ...prev]);
   };
 
+  const handleWithdrawalSubmitted = (withdrawal: WithdrawItem, updatedUser: UserProfile) => {
+    setWithdrawals((prev) => [withdrawal, ...prev]);
+    setUser(updatedUser);
+  };
+
   const refreshPlayerSession = useCallback(async () => {
     if (!playerToken) return;
     try {
-      const res = await apiRequest<{ user: UserProfile; deposits: DepositItem[] }>(
-        '/api/auth/me',
-        {},
-        playerToken
-      );
+      const res = await fetchPlayerSession(playerToken);
       setUser(res.user);
       setDeposits(res.deposits);
+      setWithdrawals(res.withdrawals);
     } catch {
       // Keep current state if refresh fails transiently
     }
@@ -116,6 +126,18 @@ export default function App() {
   const handleDemoPayout = (amount: number) => {
     setDemoBalance((b) => Math.round((b + amount) * 100) / 100);
   };
+
+  const openAccountOrDeposit = (preferred: 'deposit' | 'withdraw' = 'deposit') => {
+    if (!user) {
+      setNavView('account');
+      return;
+    }
+    setNavView(preferred);
+    void refreshPlayerSession();
+  };
+
+  const isAccountScreen = navView === 'account' || navView === 'deposit' || navView === 'withdraw';
+  const activeWalletTab: 'deposit' | 'withdraw' = navView === 'withdraw' ? 'withdraw' : 'deposit';
 
   return (
     <div className="min-h-screen bg-[#0b0f17] text-slate-100 flex flex-col">
@@ -142,42 +164,53 @@ export default function App() {
             >
               Crash Flight
             </button>
-            <button
-              type="button"
-              onClick={() => {
-                setNavView('deposit');
-                void refreshPlayerSession();
-              }}
-              className={`whitespace-nowrap shrink-0 transition-colors ${
-                navView === 'deposit'
-                  ? 'text-slate-100 underline underline-offset-8 decoration-emerald-500'
-                  : 'text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              Deposit
-            </button>
-            <button
-              type="button"
-              onClick={() => setNavView('admin')}
-              className={`whitespace-nowrap shrink-0 transition-colors ${
-                navView === 'admin'
-                  ? 'text-slate-100 underline underline-offset-8 decoration-emerald-500'
-                  : 'text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              Admin
-            </button>
+
+            {!user ? (
+              <button
+                type="button"
+                onClick={() => setNavView('account')}
+                className={`whitespace-nowrap shrink-0 transition-colors ${
+                  isAccountScreen
+                    ? 'text-slate-100 underline underline-offset-8 decoration-emerald-500'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                Create Account / Sign In
+              </button>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={() => openAccountOrDeposit('deposit')}
+                  className={`whitespace-nowrap shrink-0 transition-colors ${
+                    navView === 'deposit' || navView === 'account'
+                      ? 'text-slate-100 underline underline-offset-8 decoration-emerald-500'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  Deposit
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openAccountOrDeposit('withdraw')}
+                  className={`whitespace-nowrap shrink-0 transition-colors ${
+                    navView === 'withdraw'
+                      ? 'text-slate-100 underline underline-offset-8 decoration-emerald-500'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  Withdraw
+                </button>
+              </>
+            )}
           </nav>
 
           <button
             type="button"
-            onClick={() => {
-              setNavView('deposit');
-              void refreshPlayerSession();
-            }}
+            onClick={() => openAccountOrDeposit('deposit')}
             className="min-h-[38px] px-4 py-2 rounded-[8px] bg-emerald-500 hover:bg-emerald-600 text-emerald-950 text-xs sm:text-sm font-bold whitespace-nowrap shrink-0 font-mono-tabular transition-colors"
           >
-            {user ? `Deposit · ৳${formatBDT(user.balance)}` : 'Deposit / Sign In'}
+            {user ? `Deposit · ৳${formatBDT(user.balance)}` : 'Sign In / Sign Up'}
           </button>
         </div>
       </header>
@@ -201,7 +234,7 @@ export default function App() {
                   type="button"
                   onClick={() => {
                     if (!user) {
-                      setNavView('deposit');
+                      setNavView('account');
                       return;
                     }
                     setWalletMode('real');
@@ -240,7 +273,6 @@ export default function App() {
               </div>
             </div>
 
-            {/* Crash-Only Flight Game */}
             <CrashGame
               walletMode={walletMode}
               balance={activeBalance}
@@ -249,50 +281,36 @@ export default function App() {
               onDemoBet={handleDemoBet}
               onDemoPayout={handleDemoPayout}
               onUserUpdate={setUser}
-              onGoDeposit={() => setNavView('deposit')}
+              onGoDeposit={() => openAccountOrDeposit('deposit')}
             />
           </>
         )}
 
-        {navView === 'deposit' && (
+        {isAccountScreen && (
           <Suspense
             fallback={
-              <div className="py-12 text-center text-sm text-slate-400">Loading deposit page...</div>
+              <div className="py-12 text-center text-sm text-slate-400">Loading account...</div>
             }
           >
-            <DepositPanel
+            <AccountPanel
               user={user}
               playerToken={playerToken}
               deposits={deposits}
+              withdrawals={withdrawals}
+              walletTab={activeWalletTab}
+              onWalletTabChange={(tab) => setNavView(tab)}
               onAuthSuccess={handleAuthSuccess}
               onDepositSubmitted={handleDepositSubmitted}
-              onRefreshDeposits={refreshPlayerSession}
-            />
-          </Suspense>
-        )}
-
-        {navView === 'admin' && (
-          <Suspense
-            fallback={
-              <div className="py-12 text-center text-sm text-slate-400">Loading admin console...</div>
-            }
-          >
-            <AdminPanel
-              adminToken={adminToken}
-              onAdminTokenChange={setAdminToken}
-              onRefreshPlayerSession={refreshPlayerSession}
+              onWithdrawalSubmitted={handleWithdrawalSubmitted}
+              onRefreshSession={refreshPlayerSession}
+              onSignOut={handleSignOut}
             />
           </Suspense>
         )}
       </main>
 
       <Suspense fallback={null}>
-        <ChatWidget
-          user={user}
-          playerToken={playerToken}
-          adminToken={adminToken}
-          onGoDeposit={() => setNavView('deposit')}
-        />
+        <ChatWidget user={user} playerToken={playerToken} />
       </Suspense>
     </div>
   );
