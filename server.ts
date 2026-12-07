@@ -28,8 +28,8 @@ const ai = geminiApiKey
   : null;
 
 const PAYMENT_NUMBERS = {
-  bkash: '01884441078',
-  nagad: '01926108227',
+  bkash: '01748291635',
+  nagad: '01963814279',
   currency: 'BDT',
 };
 
@@ -103,11 +103,14 @@ function loadStore(): StoreData {
         const raw = fs.readFileSync(candidate, 'utf8');
         const parsed = JSON.parse(raw) as Partial<StoreData>;
         activeStorePath = candidate;
+        const rawMessages = Array.isArray(parsed.chatMessages) ? parsed.chatMessages : [];
         return {
           users: Array.isArray(parsed.users) ? parsed.users : [],
           deposits: Array.isArray(parsed.deposits) ? parsed.deposits : [],
           withdrawals: Array.isArray(parsed.withdrawals) ? parsed.withdrawals : [],
-          chatMessages: Array.isArray(parsed.chatMessages) ? parsed.chatMessages : [],
+          chatMessages: rawMessages.filter(
+            (m) => typeof m?.text === 'string' && !(m.senderRole === 'agent' && /\b01[3-9]\d{8}\b/.test(m.text))
+          ),
         };
       }
     } catch {
@@ -669,19 +672,24 @@ async function startServer() {
             'Your goal is to support players, reassure them completely so they never stress or worry about money, and encourage them enthusiastically to enjoy Sky Flight Crash.',
             'Key verified platform facts you can share accurately:',
             '1) Free Demo Mode: Every player has a ৳5,000 Demo wallet ready immediately so they can practice risk-free anytime.',
-            '2) Low Minimum Deposit: Real Wallet deposits start from just ৳200 BDT via Personal bKash (01884441078) or Nagad (01926108227) Send Money after creating an account or signing in, then pasting the TrxID.',
+            '2) Low Minimum Deposit: Real Wallet deposits start from just ৳200 BDT via Personal bKash or Nagad Send Money after creating an account or signing in, then pasting the TrxID.',
             '3) Simple Withdrawals: Once logged in, players can open the Withdraw tab and submit bKash/Nagad, mobile number, and amount (min ৳100 BDT).',
             '4) Calm Control: Remind players they can start with small bets like ৳20–৳50 or set Auto Cash Out (from 1.20x) for stress-free flights.',
-            'Keep every reply concise (2-4 short sentences), warm, reassuring, and never invent fake approval statuses or guarantee profits.',
+            '5) Privacy Rule: NEVER mention, write, or invent any phone number or bKash/Nagad account number in chat. Always guide players to open Account -> Deposit to view the active Send Money number.',
+            'Keep every reply concise (2-4 short plain-text sentences without markdown asterisks), warm, reassuring, and never invent fake approval statuses or guarantee profits.',
           ].join('\n'),
         },
       });
 
-      const replyText = (response.text ?? '').trim();
-      if (!replyText) {
+      const rawReplyText = (response.text ?? '').trim();
+      if (!rawReplyText) {
         res.status(502).json({ error: 'Support agent did not return a reply. Please try again.' });
         return;
       }
+
+      const replyText = rawReplyText
+        .replace(/\b01[3-9]\d{8}\b/g, '[Deposit tab]')
+        .replace(/\(\s*\[Deposit tab\]\s*\)/g, '');
 
       const entry: ChatMessage = {
         id: `MSG-${crypto.randomBytes(6).toString('hex')}`,

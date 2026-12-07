@@ -28,7 +28,11 @@ function loadLocalChat(): ChatMessage[] {
     const raw = window.localStorage.getItem(LOCAL_CHAT_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed)) return parsed;
+      if (Array.isArray(parsed)) {
+        return parsed.filter(
+          (m) => typeof m?.text === 'string' && !(m.senderRole === 'agent' && /\b01[3-9]\d{8}\b/.test(m.text))
+        );
+      }
     }
   } catch {
     // Ignore storage errors
@@ -42,6 +46,58 @@ function saveLocalChat(msgs: ChatMessage[]): void {
   } catch {
     // Ignore storage errors
   }
+}
+
+function stripPhoneNumbers(text: string): string {
+  return text
+    .replace(/\b01[3-9]\d{8}\b/g, '[Deposit page]')
+    .replace(/\(\s*\[Deposit page\]\s*\)/g, '');
+}
+
+function buildStaticSupportReply(text: string, senderName: string, isLoggedIn: boolean): string {
+  const q = text.toLowerCase();
+  const isEnglish =
+    !/\b(kivabe|korbo|taka|bhoy|khela|khelbo|bhai|vai|apni|tumi|hobe|na|ache|lagbe|ki|naki|val|bhalo)\b/.test(q) &&
+    /[a-z]{3,}/.test(q) &&
+    /\b(how|what|safe|money|deposit|withdraw|play|crash|game|hello|hi|help|support|trust|real|demo)\b/.test(q);
+
+  const name = senderName && senderName !== 'Player' ? senderName : isEnglish ? 'friend' : 'bhai';
+
+  if (/withdraw|taka tul|cashout|cash out|payout/.test(q)) {
+    return isEnglish
+      ? `No worries at all, ${name}! ${
+          isLoggedIn ? 'Open the Withdraw tab in your account' : 'After signing in, open the Withdraw tab'
+        }, select bKash or Nagad, enter your 11-digit number and amount (min ৳100 BDT), and your request is tracked smoothly. Feel free to start in the free ৳5,000 Demo mode anytime until you feel 100% comfortable!`
+      : `Kono chinta korben na ${name}! ${
+          isLoggedIn ? 'Apnar Account-er Withdraw tab-e giye' : 'Account login korar por Withdraw tab-e giye'
+        } shudhu bKash ba Nagad select kore apnar mobile number ar amount (min ৳100 BDT) dilei request submit hoye jabe. Agey free ৳5,000 Demo mode-e khele nijei confidence niye nite paren!`;
+  }
+
+  if (/deposit|trx|bkash|nagad|add money|send money|200/.test(q)) {
+    return isEnglish
+      ? `Super easy, ${name}! ${
+          isLoggedIn ? 'Open your Deposit tab' : 'Create an account or sign in first, then open Deposit'
+        } to see the active Send Money number, send from just ৳200 BDT via bKash or Nagad, and paste your TrxID there. Every submission stays logged in your Deposit History so your funds are always easy to track!`
+      : `Khub shohoj ${name}! ${
+          isLoggedIn ? 'Account-er Deposit tab-e giye' : 'Agey Create Account / Sign In kore Deposit tab-e giye'
+        } active bKash ba Nagad number dekhe matro ৳200 BDT theke Send Money korun, tarpor TrxID box-e paste kore submit korun. Shob deposit history-te save thakbe—taka niye kono tension nei!`;
+  }
+
+  if (/safe|trust|scam|bhoy|voy|tension|loss|risk|real|fake/.test(q)) {
+    return isEnglish
+      ? `Take a deep breath, ${name}—you never have to rush or stress about money here! You already have a free ৳5,000 Demo wallet to test Sky Flight Crash risk-free as much as you want, and when you're ready for Real Wallet, deposits start at just ৳200 BDT with small ৳20 bets and Auto Cash Out from 1.20x for calm control.`
+      : `Ekdom tension korben na ${name}, apnar taka-poisha niye kono chinta nei! Shuru-te free ৳5,000 Demo wallet diye kono risk charai joto iccha khele practice korte paren. R jokhon Real khelben, matro ৳200 BDT deposit diye ৳20–৳50 choto bet ar Auto Cash Out (1.20x+) use kore khub shohojey tension-free khelte parben!`;
+  }
+
+  if (/crash|khel|play|game|bet|auto|flight|plane|tip|win|jeet/.test(q)) {
+    return isEnglish
+      ? `Sky Flight Crash is super exciting and easy to enjoy, ${name}! Set a comfortable bet (even ৳20–৳50), hit Place Bet & Take Off, and tap Cash Out before the plane flies away—or turn on Auto Cash Out (like 1.50x–2.00x) to lock in steady wins automatically. Try a few rounds in the free ৳5,000 Demo wallet first and have fun!`
+      : `Sky Flight Crash khela khub-i mojar ebong shohoj ${name}! Choto bet (jemon ৳20–৳50) diye Place Bet & Take Off click korun, ar plane urey jaoar agey Cash Out korun—chaile Auto Cash Out (jemon 1.50x ba 2.00x) set kore rakhte paren. Agey free ৳5,000 Demo wallet-e du-ek round khele dekhun, khub valo lagbe!`;
+  }
+
+  return isEnglish
+    ? `Hey ${name}, welcome to BD Bet Support! You can practice risk-free anytime with the ৳5,000 Demo wallet, or sign in to deposit from just ৳200 BDT via bKash/Nagad (check the Deposit tab for the active number) and withdraw easily anytime. Let me know what you'd like help with—zero stress, enjoy the flight!`
+    : `Hello ${name}, BD Bet Support-e swagotom! Taka niye ekdom tension korben na—agey free ৳5,000 Demo wallet-e kono risk charai khele dekhun, ar Real khelte chaile Account login kore Deposit tab-e matro ৳200 BDT theke bKash/Nagad-e shuru korte parben. Kono help lagle bolun, ami shobshomoy achi!`;
 }
 
 export default function ChatWidget({ user, playerToken }: ChatWidgetProps) {
@@ -116,12 +172,16 @@ export default function ChatWidget({ user, playerToken }: ChatWidgetProps) {
         }
 
         if (payload.type === 'chat:sync' && Array.isArray(payload.lobby)) {
-          setLobbyMessages(payload.lobby);
+          const cleaned = payload.lobby.filter(
+            (m) => typeof m?.text === 'string' && !(m.senderRole === 'agent' && /\b01[3-9]\d{8}\b/.test(m.text))
+          );
+          setLobbyMessages(cleaned);
           return;
         }
 
         if (payload.type === 'chat:message' && payload.message) {
           const msg = payload.message;
+          if (msg.senderRole === 'agent' && /\b01[3-9]\d{8}\b/.test(msg.text)) return;
           setLobbyMessages((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg].slice(-80)));
           if (!openRef.current) {
             setUnreadCount((c) => c + 1);
@@ -170,6 +230,27 @@ export default function ChatWidget({ user, playerToken }: ChatWidgetProps) {
     }
   }, [open, lobbyMessages.length, aiTyping]);
 
+  const appendLocalAiReply = useCallback(
+    (text: string, senderName: string) => {
+      const replyText = buildStaticSupportReply(text, senderName, Boolean(user));
+      const aiMsg: ChatMessage = {
+        id: `MSG-AI-${Date.now().toString(36)}`,
+        room: 'lobby',
+        senderName: 'BD Bet Support AI',
+        senderRole: 'agent',
+        senderId: 'agent:bdbet-ai',
+        text: replyText,
+        createdAt: new Date().toISOString(),
+      };
+      setLobbyMessages((prev) => {
+        const next = [...prev, aiMsg].slice(-80);
+        saveLocalChat(next);
+        return next;
+      });
+    },
+    [user]
+  );
+
   const requestAiSupportReply = useCallback(
     async (text: string, senderName: string, recentMessages: ChatMessage[]) => {
       if (!autoAiEnabled) return;
@@ -190,7 +271,7 @@ export default function ChatWidget({ user, playerToken }: ChatWidgetProps) {
         });
         const contentType = res.headers.get('content-type') || '';
         if (res.status === 404 || !contentType.includes('application/json')) {
-          setError('Live AI Support requires the backend server.');
+          appendLocalAiReply(text, senderName);
           return;
         }
         const data = (await res.json().catch(() => null)) as { message?: ChatMessage; error?: string } | null;
@@ -200,20 +281,28 @@ export default function ChatWidget({ user, playerToken }: ChatWidgetProps) {
         }
         const aiMsg = data?.message;
         if (aiMsg) {
+          const safeMsg: ChatMessage = {
+            ...aiMsg,
+            text: stripPhoneNumbers(aiMsg.text),
+          };
           setLobbyMessages((prev) => {
-            if (prev.some((m) => m.id === aiMsg.id)) return prev;
-            const next = [...prev, aiMsg].slice(-80);
+            if (prev.some((m) => m.id === safeMsg.id)) return prev;
+            const next = [...prev, safeMsg].slice(-80);
             if (localFallbackMode) saveLocalChat(next);
             return next;
           });
         }
-      } catch {
-        setError('Unable to reach AI support right now. Please try again.');
+      } catch (err) {
+        if (err instanceof TypeError) {
+          appendLocalAiReply(text, senderName);
+        } else {
+          setError('Unable to reach AI support right now. Please try again.');
+        }
       } finally {
         setAiTyping(false);
       }
     },
-    [autoAiEnabled, localFallbackMode, user]
+    [appendLocalAiReply, autoAiEnabled, localFallbackMode, user]
   );
 
   const sendUserMessage = (rawText: string) => {
@@ -244,25 +333,21 @@ export default function ChatWidget({ user, playerToken }: ChatWidgetProps) {
       return;
     }
 
-    if (localFallbackMode) {
-      const entry: ChatMessage = {
-        id: `MSG-${Date.now().toString(36)}`,
-        room: 'lobby',
-        senderName,
-        senderRole: user ? 'player' : 'guest',
-        senderId: user ? user.id : `guest:${senderName.toLowerCase()}`,
-        text: text.slice(0, 400),
-        createdAt: new Date().toISOString(),
-      };
-      const next = [...messagesRef.current, entry].slice(-60);
-      setLobbyMessages(next);
-      saveLocalChat(next);
-      setDraft('');
-      void requestAiSupportReply(text, senderName, next);
-      return;
-    }
-
-    setError('Connecting to chat...');
+    // Immediate local send works both when WS is connecting or on static hosting (Vercel)
+    const entry: ChatMessage = {
+      id: `MSG-${Date.now().toString(36)}`,
+      room: 'lobby',
+      senderName,
+      senderRole: user ? 'player' : 'guest',
+      senderId: user ? user.id : `guest:${senderName.toLowerCase()}`,
+      text: text.slice(0, 400),
+      createdAt: new Date().toISOString(),
+    };
+    const next = [...messagesRef.current, entry].slice(-60);
+    setLobbyMessages(next);
+    saveLocalChat(next);
+    setDraft('');
+    void requestAiSupportReply(text, senderName, next);
   };
 
   const handleSend = (e: React.FormEvent) => {
@@ -296,7 +381,7 @@ export default function ChatWidget({ user, playerToken }: ChatWidgetProps) {
             <div className="flex items-center gap-2 min-w-0">
               <span className="text-sm font-bold text-slate-100 truncate">Support &amp; Chat</span>
               <span className="text-xs text-slate-400 font-mono-tabular shrink-0">
-                · {wsConnected ? `${onlineCount} online` : 'local'}
+                · {wsConnected ? `${onlineCount} online` : '24/7 online'}
               </span>
             </div>
             <div className="flex items-center gap-1.5 shrink-0">

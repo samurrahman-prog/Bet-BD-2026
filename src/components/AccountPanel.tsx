@@ -27,8 +27,8 @@ interface AccountPanelProps {
   onSignOut: () => void;
 }
 
-const BKASH_NUMBER = '01884441078';
-const NAGAD_NUMBER = '01926108227';
+const BKASH_NUMBER = '01748291635';
+const NAGAD_NUMBER = '01963814279';
 
 export default function AccountPanel({
   user,
