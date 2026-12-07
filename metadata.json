@@ -1,6 +1,6 @@
 {
   "name": "BD Bet",
-  "description": "BD Bet online gaming platform with bKash & Nagad Send Money deposit verification, admin approval panel, and Crash, Mines, and Dice mini-games.",
+  "description": "BD Bet Sky Flight Crash game with player accounts, bKash & Nagad Send Money deposits (min 200 BDT), withdrawals, and AI support chat.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

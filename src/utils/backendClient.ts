@@ -310,8 +310,8 @@ export async function submitDepositRequest(
   if (!/^01[3-9]\d{8}$/.test(senderNumber)) {
     throw new Error('Enter a valid 11-digit sender mobile number (01XXXXXXXXX).');
   }
-  if (!Number.isFinite(amount) || amount < 1000 || amount > 500000) {
-    throw new Error('Minimum deposit is 1,000 BDT (up to 500,000 BDT).');
+  if (!Number.isFinite(amount) || amount < 200 || amount > 500000) {
+    throw new Error('Minimum deposit is 200 BDT (up to 500,000 BDT).');
   }
   if (!/^[A-Z0-9_-]{4,40}$/.test(trxId)) {
     throw new Error('Transaction ID must be 4–40 alphanumeric characters.');

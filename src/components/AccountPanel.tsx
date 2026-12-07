@@ -56,7 +56,7 @@ export default function AccountPanel({
   const [copiedMethod, setCopiedMethod] = useState<'bkash' | 'nagad' | null>(null);
   const [depMethod, setDepMethod] = useState<'bkash' | 'nagad'>('bkash');
   const [senderNumber, setSenderNumber] = useState(user?.phone || '');
-  const [depAmount, setDepAmount] = useState('1000');
+  const [depAmount, setDepAmount] = useState('200');
   const [trxId, setTrxId] = useState('');
   const [depMsg, setDepMsg] = useState('');
   const [depErr, setDepErr] = useState('');
@@ -461,12 +461,12 @@ export default function AccountPanel({
 
               <div className="flex flex-col gap-1.5">
                 <label htmlFor="dep-amount" className="text-xs font-semibold text-slate-400">
-                  Amount Sent (Min ৳1,000 BDT)
+                  Amount Sent (Min ৳200 BDT)
                 </label>
                 <input
                   id="dep-amount"
                   type="number"
-                  min="1000"
+                  min="200"
                   max="500000"
                   step="1"
                   required
@@ -475,7 +475,7 @@ export default function AccountPanel({
                   className="bg-[#0e141f] border border-white/8 rounded-[7px] px-3 py-2.5 text-sm font-mono-tabular text-slate-100 outline-none focus:border-emerald-500"
                 />
                 <div className="grid grid-cols-4 gap-1.5 mt-1">
-                  {[1000, 2000, 5000, 10000].map((v) => (
+                  {[200, 500, 1000, 5000].map((v) => (
                     <button
                       key={v}
                       type="button"

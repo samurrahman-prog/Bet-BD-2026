@@ -40,7 +40,7 @@ export interface ChatMessage {
   id: string;
   room: string;
   senderName: string;
-  senderRole: 'player' | 'guest';
+  senderRole: 'player' | 'guest' | 'agent';
   senderId: string;
   text: string;
   createdAt: string;

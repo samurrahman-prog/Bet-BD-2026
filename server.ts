@@ -1,3 +1,4 @@
+import { GoogleGenAI, ThinkingLevel } from '@google/genai';
 import crypto from 'crypto';
 import dotenv from 'dotenv';
 import express from 'express';
@@ -13,6 +14,18 @@ dotenv.config();
 
 const PORT = process.env.PORT ? Number(process.env.PORT) : 3000;
 const IS_PROD = process.env.NODE_ENV === 'production';
+
+const geminiApiKey = process.env.GEMINI_API_KEY;
+const ai = geminiApiKey
+  ? new GoogleGenAI({
+      apiKey: geminiApiKey,
+      httpOptions: {
+        headers: {
+          'User-Agent': 'aistudio-build',
+        },
+      },
+    })
+  : null;
 
 const PAYMENT_NUMBERS = {
   bkash: '01884441078',
@@ -63,7 +76,7 @@ interface ChatMessage {
   id: string;
   room: string;
   senderName: string;
-  senderRole: 'player' | 'guest';
+  senderRole: 'player' | 'guest' | 'agent';
   senderId: string;
   text: string;
   createdAt: string;
@@ -386,8 +399,8 @@ async function startServer() {
       res.status(400).json({ error: 'Enter a valid 11-digit sender mobile number (01XXXXXXXXX).' });
       return;
     }
-    if (!Number.isFinite(amountRaw) || amountRaw < 1000 || amountRaw > 500000) {
-      res.status(400).json({ error: 'Minimum deposit is 1,000 BDT (up to 500,000 BDT).' });
+    if (!Number.isFinite(amountRaw) || amountRaw < 200 || amountRaw > 500000) {
+      res.status(400).json({ error: 'Minimum deposit is 200 BDT (up to 500,000 BDT).' });
       return;
     }
     if (!/^[A-Z0-9_-]{4,40}$/.test(trxId)) {
@@ -602,6 +615,105 @@ async function startServer() {
     });
   });
 
+  const httpServer = http.createServer(app);
+  const wss = new WebSocketServer({ server: httpServer, path: '/ws' });
+
+  const safeSend = (ws: WebSocket, payload: unknown) => {
+    if (ws.readyState === ws.OPEN) {
+      ws.send(JSON.stringify(payload));
+    }
+  };
+
+  // AI Support Agent auto-reply endpoint using Gemini
+  app.post('/api/chat/ai', async (req, res) => {
+    const text = typeof req.body?.text === 'string' ? req.body.text.trim() : '';
+    const senderName = typeof req.body?.senderName === 'string' ? req.body.senderName.trim().slice(0, 24) : 'Player';
+    const isLoggedIn = Boolean(req.body?.isLoggedIn);
+    const recentMessages = Array.isArray(req.body?.recentMessages) ? req.body.recentMessages.slice(-8) : [];
+
+    if (!text || text.length > 400) {
+      res.status(400).json({ error: 'Message must be 1 to 400 characters.' });
+      return;
+    }
+
+    if (!ai) {
+      res.status(503).json({
+        error: 'AI support agent is currently unavailable. Please configure GEMINI_API_KEY in Settings > Secrets.',
+      });
+      return;
+    }
+
+    const historyLines = recentMessages
+      .filter((m: unknown): m is { senderName?: string; text?: string } => Boolean(m && typeof m === 'object'))
+      .map((m: { senderName?: string; text?: string }) => `${String(m.senderName || 'User')}: ${String(m.text || '').slice(0, 200)}`)
+      .join('\n');
+
+    const prompt = [
+      historyLines ? `Recent chat context:\n${historyLines}` : '',
+      `Player status: ${isLoggedIn ? 'Signed-in BD Bet member' : 'Guest browsing BD Bet'} (${senderName || 'Player'}).`,
+      `Latest message from player: "${text}"`,
+      'Reply naturally as BD Bet Support Agent in 2 to 4 warm, encouraging sentences.',
+    ]
+      .filter(Boolean)
+      .join('\n\n');
+
+    try {
+      const response = await ai.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: prompt,
+        config: {
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          systemInstruction: [
+            'You are "BD Bet Support AI", a warm, trustworthy, human-like 24/7 customer support agent for BD Bet (Sky Flight Crash).',
+            'Always match the user language naturally: if they write in Banglish or Bangla, reply in friendly, easy Banglish (or Bangla); if English, reply in English.',
+            'Your goal is to support players, reassure them completely so they never stress or worry about money, and encourage them enthusiastically to enjoy Sky Flight Crash.',
+            'Key verified platform facts you can share accurately:',
+            '1) Free Demo Mode: Every player has a ৳5,000 Demo wallet ready immediately so they can practice risk-free anytime.',
+            '2) Low Minimum Deposit: Real Wallet deposits start from just ৳200 BDT via Personal bKash (01884441078) or Nagad (01926108227) Send Money after creating an account or signing in, then pasting the TrxID.',
+            '3) Simple Withdrawals: Once logged in, players can open the Withdraw tab and submit bKash/Nagad, mobile number, and amount (min ৳100 BDT).',
+            '4) Calm Control: Remind players they can start with small bets like ৳20–৳50 or set Auto Cash Out (from 1.20x) for stress-free flights.',
+            'Keep every reply concise (2-4 short sentences), warm, reassuring, and never invent fake approval statuses or guarantee profits.',
+          ].join('\n'),
+        },
+      });
+
+      const replyText = (response.text ?? '').trim();
+      if (!replyText) {
+        res.status(502).json({ error: 'Support agent did not return a reply. Please try again.' });
+        return;
+      }
+
+      const entry: ChatMessage = {
+        id: `MSG-${crypto.randomBytes(6).toString('hex')}`,
+        room: 'lobby',
+        senderName: 'BD Bet Support AI',
+        senderRole: 'agent',
+        senderId: 'agent:bdbet-ai',
+        text: replyText.slice(0, 600),
+        createdAt: new Date().toISOString(),
+      };
+
+      store.chatMessages.push(entry);
+      if (store.chatMessages.length > 350) {
+        store.chatMessages = store.chatMessages.slice(-300);
+      }
+      saveStore();
+
+      wss.clients.forEach((client) => {
+        safeSend(client, { type: 'chat:message', message: entry });
+      });
+
+      res.json({ message: entry });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to reach AI support agent';
+      res.status(502).json({ error: msg });
+    }
+  });
+
+  app.use('/api/*', (_req, res) => {
+    res.status(404).json({ error: 'API endpoint not found' });
+  });
+
   const distDir = path.resolve(process.cwd(), 'dist');
   const distIndex = path.join(distDir, 'index.html');
   const shouldServeDist = (IS_PROD || fs.existsSync(distIndex)) && process.env.FORCE_VITE_DEV !== 'true';
@@ -619,7 +731,7 @@ async function startServer() {
     });
     app.use(vite.middlewares);
   } else {
-    const gzipCache = new Map<string, { raw: Buffer; gz: Buffer; mime: string }>();
+    const gzipCache = new Map<string, { raw: Buffer; gz: Buffer; mime: string; mtimeMs: number }>();
 
     const getContentType = (filePath: string): string => {
       if (filePath.endsWith('.js')) return 'application/javascript; charset=utf-8';
@@ -631,11 +743,12 @@ async function startServer() {
     };
 
     const sendCompressedFile = (req: Request, res: Response, filePath: string, cacheHeader: string) => {
+      const stat = fs.statSync(filePath);
       let entry = gzipCache.get(filePath);
-      if (!entry) {
+      if (!entry || entry.mtimeMs !== stat.mtimeMs) {
         const raw = fs.readFileSync(filePath);
         const gz = zlib.gzipSync(raw, { level: 9 });
-        entry = { raw, gz, mime: getContentType(filePath) };
+        entry = { raw, gz, mime: getContentType(filePath), mtimeMs: stat.mtimeMs };
         gzipCache.set(filePath, entry);
       }
       res.setHeader('Content-Type', entry.mime);
@@ -650,11 +763,11 @@ async function startServer() {
       }
     };
 
-    app.get('/assets/*', (req, res, next) => {
+    app.get('/assets/*', (req, res) => {
       const rel = req.path.replace(/^\/+/, '');
       const resolved = path.resolve(distDir, rel);
       if (!resolved.startsWith(distDir + path.sep) || !fs.existsSync(resolved) || fs.statSync(resolved).isDirectory()) {
-        next();
+        res.status(404).type('text/plain').send('Asset not found');
         return;
       }
       sendCompressedFile(req, res, resolved, 'public, max-age=31536000, immutable');
@@ -667,9 +780,6 @@ async function startServer() {
     });
   }
 
-  const httpServer = http.createServer(app);
-  const wss = new WebSocketServer({ server: httpServer, path: '/ws' });
-
   interface ClientMeta {
     playerUserId: string | null;
     playerUsername: string | null;
@@ -677,12 +787,6 @@ async function startServer() {
   }
 
   const clientMap = new Map<WebSocket, ClientMeta>();
-
-  const safeSend = (ws: WebSocket, payload: unknown) => {
-    if (ws.readyState === ws.OPEN) {
-      ws.send(JSON.stringify(payload));
-    }
-  };
 
   const broadcastPresence = () => {
     const onlineCount = wss.clients.size;
